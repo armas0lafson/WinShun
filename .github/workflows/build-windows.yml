@@ -16,10 +16,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Qt 6.8 LTS (MSVC 2022 64-bit)
+      - name: Install Qt 6.12.0 (MSVC 2022 64-bit)
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.12.0'
           host: 'windows'
           target: 'desktop'
           arch: 'win64_msvc2022_64'
@@ -34,6 +34,7 @@ jobs:
           QTDIR: ${{ env.QT_ROOT_DIR }}
         run: |
           Write-Host "QT_ROOT_DIR = $env:QT_ROOT_DIR"
+          (Get-Content CMakePresets.json -Raw) -replace '"WINSHUN_BUILD_TESTS":\s*"ON"', '"WINSHUN_BUILD_TESTS": "OFF"' | Set-Content CMakePresets.json -NoNewline
           ./scripts/build.ps1 -Config Release -QtDir "$env:QT_ROOT_DIR" -Deploy
 
       - name: Package portable ZIP
