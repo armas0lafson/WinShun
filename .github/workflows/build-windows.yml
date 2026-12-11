@@ -1,0 +1,67 @@
+name: Build WinShun (Russian)
+
+on:
+  push:
+    branches: [main, feat/russian-localization, ru-release]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6.8 LTS (MSVC 2022 64-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qt5compat qtshadertools qtmultimedia'
+
+      - name: Setup Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Build and deploy WinShun (Release)
+        shell: pwsh
+        env:
+          QTDIR: ${{ env.Qt6_DIR }}
+        run: |
+          Write-Host "Qt6_DIR = $env:Qt6_DIR"
+          ./scripts/build.ps1 -Config Release -QtDir "$env:Qt6_DIR" -Deploy
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $outDir = "dist\release"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Compress-Archive -Path "dist\WinShun\*" -DestinationPath "$outDir\WinShun-ru-win64-portable.zip" -Force
+          Get-Item "$outDir\WinShun-ru-win64-portable.zip" | Select-Object Name, Length
+
+      - name: Build Inno Setup installer (if ISCC available)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if ($iscc) {
+            & $iscc.Source /DAppVersion=0.86.0-ru /Odist\release installer\WinShun.iss
+            Get-ChildItem dist\release
+          } else {
+            Write-Host "ISCC not found, skipping installer step (portable ZIP ready)."
+          }
+
+      - name: Upload Windows Russian build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinShun-ru-win64
+          path: dist/release/*
+          retention-days: 30
