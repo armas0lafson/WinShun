@@ -10,40 +10,84 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Qt 6.10.3 (MSVC 2022 64-bit)
-        uses: jurplel/install-qt-action@v4
+      - name: Cache Qt 6.12.0 (MSVC 2022 64-bit)
+        id: cache-qt
+        uses: actions/cache@v4
         with:
-          version: '6.10.3'
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_msvc2022_64'
-          modules: 'qt5compat qtshadertools qtmultimedia'
+          path: C:\Qt\6.12.0\msvc2022_64
+          key: qt-6.12.0-msvc2022_64-v1
+
+      - name: Install Qt 6.12.0 (MSVC 2022 64-bit)
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qtDir = 'C:\Qt\6.12.0\msvc2022_64'
+          New-Item -ItemType Directory -Force -Path $qtDir | Out-Null
+          $tmpDir = Join-Path $env:RUNNER_TEMP 'qt6120'
+          New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+
+          $base = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6120/qt6_6120_msvc2022_64'
+          $ver = '6.12.0-0-202609280346'
+          $archives = @(
+            "qt.qt6.6120.win64_msvc2022_64/${ver}qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+            "qt.qt6.6120.win64_msvc2022_64/${ver}qtsvg-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+            "qt.qt6.6120.win64_msvc2022_64/${ver}qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+            "qt.qt6.6120.win64_msvc2022_64/${ver}qttools-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+            "qt.qt6.6120.addons.qtshadertools.win64_msvc2022_64/${ver}qtshadertools-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+            "qt.qt6.6120.addons.qtimageformats.win64_msvc2022_64/${ver}qtimageformats-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z"
+          )
+
+          foreach ($rel in $archives) {
+            $name = Split-Path $rel -Leaf
+            $outFile = Join-Path $tmpDir $name
+            $url = "$base/$rel"
+            Write-Host "Downloading $name ..."
+            & curl.exe -fsSL --retry 5 --retry-delay 3 -o $outFile $url
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download $url" }
+            Write-Host "Extracting $name ..."
+            & 7z x -y -bd "-o$qtDir" $outFile | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Failed to extract $outFile" }
+            Remove-Item -Force $outFile
+          }
+
+          Set-Content -Path (Join-Path $qtDir 'bin\qt.conf') -Value "[Paths]`r`nPrefix=.." -Encoding ASCII
+
+      - name: Verify Qt 6.12.0 tools
+        shell: pwsh
+        run: |
+          $qtDir = 'C:\Qt\6.12.0\msvc2022_64'
+          & "$qtDir\bin\qmake.exe" -version
+          & "$qtDir\bin\lrelease.exe" -version
+          & "$qtDir\bin\windeployqt.exe" --version
 
       - name: Setup Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
 
       - name: Build and deploy WinShun (Release)
         shell: pwsh
-        env:
-          QTDIR: ${{ env.QT_ROOT_DIR }}
         run: |
-          Write-Host "QT_ROOT_DIR = $env:QT_ROOT_DIR"
+          $qtDir = 'C:\Qt\6.12.0\msvc2022_64'
+          $env:QTDIR = $qtDir
           (Get-Content CMakePresets.json -Raw) -replace '"WINSHUN_BUILD_TESTS":\s*"ON"', '"WINSHUN_BUILD_TESTS": "OFF"' | Set-Content CMakePresets.json -NoNewline
-          ./scripts/build.ps1 -Config Release -QtDir "$env:QT_ROOT_DIR" -Deploy
+          ./scripts/build.ps1 -Config Release -QtDir $qtDir -Deploy
 
-      - name: Package portable ZIP
+      - name: Package portable ZIP and translated library plugins
         shell: pwsh
         run: |
           $outDir = "dist\release"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           Compress-Archive -Path "dist\WinShun\*" -DestinationPath "$outDir\WinShun-ru-win64-portable.zip" -Force
-          Get-Item "$outDir\WinShun-ru-win64-portable.zip" | Select-Object Name, Length
+          if (Test-Path "build\release\library-plugins") {
+            Compress-Archive -Path "build\release\library-plugins\*" -DestinationPath "$outDir\WinShun-ru-library-plugins.zip" -Force
+          }
+          Get-ChildItem $outDir | Select-Object Name, Length
 
       - name: Build Inno Setup installer (if ISCC available)
         shell: pwsh
