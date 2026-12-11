@@ -31,10 +31,10 @@ jobs:
       - name: Build and deploy WinShun (Release)
         shell: pwsh
         env:
-          QTDIR: ${{ env.Qt6_DIR }}
+          QTDIR: ${{ env.QT_ROOT_DIR }}
         run: |
-          Write-Host "Qt6_DIR = $env:Qt6_DIR"
-          ./scripts/build.ps1 -Config Release -QtDir "$env:Qt6_DIR" -Deploy
+          Write-Host "QT_ROOT_DIR = $env:QT_ROOT_DIR"
+          ./scripts/build.ps1 -Config Release -QtDir "$env:QT_ROOT_DIR" -Deploy
 
       - name: Package portable ZIP
         shell: pwsh
